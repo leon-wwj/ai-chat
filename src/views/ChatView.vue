@@ -1,12 +1,24 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import type { Message, ChatSettings as Settings, ChatMessage, ChatStatus } from '@/types'
+import type {
+  Message,
+  ChatSettings as Settings,
+  ChatMessage,
+  ChatStatus,
+  StoredMessage
+} from '@/types'
 
 import ChatSidebar from '@/components/ChatSidebar.vue'
 import ChatWindow from '@/components/ChatWindow.vue'
 import ChatInput from '@/components/ChatInput.vue'
 import ChatSettings from '@/components/ChatSettings.vue'
-import { fetchModels, streamChat } from '@/service/chat'
+import {
+  createConversation,
+  fetchConversationMessages,
+  fetchConversations,
+  fetchModels,
+  streamChat
+} from '@/service/chat'
 
 const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
@@ -35,6 +47,7 @@ const showSettings = ref(false)
 
 let nextId = 1
 const status = ref<ChatStatus>('idle')
+const conversationId = ref<number | null>(null)
 
 const isActive = computed(
   () => status.value === 'sending' || status.value === 'streaming'
@@ -81,8 +94,32 @@ async function refreshModels() {
   }
 }
 
+async function loadLatestConversation() {
+  try {
+    const list = await fetchConversations()
+    if (!list.length) return
+
+    // 后端已按 updated_at 倒序，第一条就是最近聊过的
+    const latest = list[0]
+    conversationId.value = latest.id
+
+    const stored = await fetchConversationMessages(latest.id)
+    messages.value = stored.map((m: StoredMessage) => ({
+      id: m.id,
+      role: m.role,
+      content: m.content,
+      model: m.model ?? undefined
+    }))
+    // 本地自增 id 接着数据库 id 往后排，避免 key 冲突
+    nextId = Math.max(0, ...stored.map((m) => m.id)) + 1
+  } catch (error) {
+    console.warn('[ai-chat] 加载会话历史失败', error)
+  }
+}
+
 onMounted(() => {
   if (settings.apiKey && !models.value.length) refreshModels()
+  loadLatestConversation()
 })
 
 function handleSaveSettings(newSettings: Settings) {
@@ -109,6 +146,19 @@ async function handleSend(message: string) {
     return
   }
 
+  // 先锁住：下面建会话需要 await，期间不能被重复点击
+  status.value = 'sending'
+
+  // 还没有会话就建一个（标题取首条消息）；建失败也继续聊，只是本轮不落库
+  if (conversationId.value === null) {
+    try {
+      const conv = await createConversation(message.slice(0, 30))
+      conversationId.value = conv.id
+    } catch (error) {
+      console.warn('[ai-chat] 创建会话失败，本轮对话不会落库', error)
+    }
+  }
+
   messages.value.push({
     id: nextId++,
     role: 'user',
@@ -123,7 +173,6 @@ async function handleSend(message: string) {
     model: settings.model
   })
 
-  status.value = 'sending'
   abortController = new AbortController()
 
   try {
@@ -156,7 +205,7 @@ async function handleSend(message: string) {
           target.system = true
         }
       }
-    }, abortController.signal)
+    }, abortController.signal, conversationId.value ?? undefined)
   } catch (error) {
     const target = messages.value.find((m) => m.id === assistantId)
 

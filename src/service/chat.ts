@@ -1,5 +1,11 @@
 import request from '@/utils/request'
-import type { ChatMessage, ChatSettings, ChatResponse } from '@/types'
+import type {
+  ChatMessage,
+  ChatSettings,
+  ChatResponse,
+  ConversationItem,
+  StoredMessage,
+} from '@/types'
 
 const API_BASE = request.defaults.baseURL || 'http://localhost:8000'
 
@@ -28,11 +34,31 @@ export async function fetchModels(settings: ChatSettings): Promise<string[]> {
   return resp.data.models
 }
 
+export async function fetchConversations(): Promise<ConversationItem[]> {
+  const resp = await request.get<ConversationItem[]>('/conversations')
+  return resp.data
+}
+
+export async function createConversation(title: string): Promise<ConversationItem> {
+  const resp = await request.post<ConversationItem>('/conversations', { title })
+  return resp.data
+}
+
+export async function fetchConversationMessages(
+  conversationId: number
+): Promise<StoredMessage[]> {
+  const resp = await request.get<StoredMessage[]>(
+    `/conversations/${conversationId}/messages`
+  )
+  return resp.data
+}
+
 export async function streamChat(
   messages: ChatMessage[],
   settings: ChatSettings,
   handlers: StreamHandlers = {},
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  conversationId?: number
 ): Promise<void> {
   const { onModel, onDelta, onError, onDone } = handlers
 
@@ -45,6 +71,8 @@ export async function streamChat(
       base_url: settings.baseURL,
       model: settings.model,
       stream: true,
+      // 带会话 id 时后端会把本轮问答落库；不带则纯代理
+      conversation_id: conversationId ?? null,
     }),
     signal,
   })

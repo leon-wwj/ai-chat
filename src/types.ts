@@ -29,3 +29,19 @@ export type ChatStatus =
   | 'done'
   | 'error'
   | 'aborted'
+
+export interface ConversationItem {
+  id: number
+  title: string
+  created_at: string
+  updated_at: string
+}
+
+export interface StoredMessage {
+  id: number
+  role: 'system' | 'user' | 'assistant'
+  content: string
+  model: string | null
+  status: 'complete' | 'interrupted' | 'error'
+  created_at: string
+}
