@@ -122,39 +122,42 @@ async function switchTo(id: number) {
   }
 }
 
+// 用户手动操作过（新建/切换）后就不再自动恢复到最近会话，避免把界面覆盖掉
+let userInteracted = false
+
 async function initConversation() {
   await loadConversations()
+  if (userInteracted) return
   const latest = conversations.value[0]
   if (latest) await switchTo(latest.id)
 }
 
 function handleNewConversation() {
-  if (isActive.value) return
-  // 不立即建会话：等第一次发送时再建，避免产生空会话
+  // 生成中也能点：先停掉当前生成再开新会话（用户意图很明确）
+  abortController?.abort()
   conversationId.value = null
   messages.value = []
   nextId = 1
   status.value = 'idle'
+  userInteracted = true
 }
 
-async function handleSwitchConversation(event: Event) {
+async function handleSelectConversation(id: number) {
   if (isActive.value) return
-  const value = (event.target as HTMLSelectElement).value
-  if (value === '') {
-    handleNewConversation()
-    return
-  }
-  await switchTo(Number(value))
+  userInteracted = true
+  await switchTo(id)
 }
 
-async function handleDeleteConversation() {
-  if (conversationId.value === null || isActive.value) return
+async function handleDeleteById(id: number) {
   try {
-    await deleteConversation(conversationId.value)
+    await deleteConversation(id)
     await loadConversations()
-    const next = conversations.value[0]
-    if (next) await switchTo(next.id)
-    else handleNewConversation()
+    // 删的正好是当前会话 → 切到最近一个；一个都没有就回到空白
+    if (conversationId.value === id) {
+      const next = conversations.value[0]
+      if (next) await switchTo(next.id)
+      else handleNewConversation()
+    }
   } catch (error) {
     console.warn('[ai-chat] 删除会话失败', error)
   }
@@ -275,76 +278,50 @@ async function handleSend(message: string) {
 
 <template>
   <div class="chat-view">
-    <ChatSidebar />
+    <ChatSidebar
+      :conversations="conversations"
+      :active-id="conversationId"
+      @new="handleNewConversation"
+      @select="handleSelectConversation"
+      @delete="handleDeleteById"
+    />
 
     <div class="chat-main">
       <div class="chat-header">
-        <div class="header-group">
-          <select
-            class="model-select"
-            :value="conversationId ?? ''"
-            @change="handleSwitchConversation"
+        <select
+          v-model="settings.model"
+          class="model-select"
+          @change="handleModelChange"
+        >
+          <option
+            v-for="m in modelOptions"
+            :key="m"
+            :value="m"
           >
-            <option value="">（新对话）</option>
-            <option
-              v-for="c in conversations"
-              :key="c.id"
-              :value="c.id"
-            >
-              {{ c.title || '未命名对话' }}
-            </option>
-          </select>
-          <button
-            class="settings-btn"
-            @click="handleNewConversation"
+            {{ m }}
+          </option>
+          <option
+            v-if="!modelOptions.includes(settings.model)"
+            :value="settings.model"
           >
-            新建
-          </button>
-          <button
-            v-if="conversationId !== null"
-            class="settings-btn"
-            @click="handleDeleteConversation"
-          >
-            删除
-          </button>
-        </div>
+            {{ settings.model }}
+          </option>
+        </select>
 
-        <div class="header-group">
-          <select
-            v-model="settings.model"
-            class="model-select"
-            @change="handleModelChange"
-          >
-            <option
-              v-for="m in modelOptions"
-              :key="m"
-              :value="m"
-            >
-              {{ m }}
-            </option>
-            <option
-              v-if="!modelOptions.includes(settings.model)"
-              :value="settings.model"
-            >
-              {{ settings.model }}
-            </option>
-          </select>
+        <button
+          v-if="isActive"
+          class="stop-btn"
+          @click="handleStop"
+        >
+          停止
+        </button>
 
-          <button
-            v-if="isActive"
-            class="stop-btn"
-            @click="handleStop"
-          >
-            停止
-          </button>
-
-          <button
-            class="settings-btn"
-            @click="showSettings = true"
-          >
-            API 设置
-          </button>
-        </div>
+        <button
+          class="settings-btn"
+          @click="showSettings = true"
+        >
+          API 设置
+        </button>
       </div>
 
       <ChatWindow
@@ -387,12 +364,6 @@ async function handleSend(message: string) {
   gap: 10px;
   padding: 12px 16px;
   border-bottom: 1px solid #eee;
-}
-
-.header-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .model-select {
