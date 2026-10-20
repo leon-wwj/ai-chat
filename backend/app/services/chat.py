@@ -98,6 +98,16 @@ async def _persist(
         logger.error("req=%s persist failed role=%s error=%r", rid, role, exc)
 
 
+# 后台任务必须留引用，否则可能被 GC 回收（Python 3.12 会警告）
+_background_tasks: set[asyncio.Task] = set()
+
+
+def _spawn(coro) -> None:
+    task = asyncio.create_task(coro)
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
+
 async def stream_chat(rid: str, req: ChatRequest):
     """流式转发，并按 req.conversation_id 落库。
 
@@ -139,13 +149,18 @@ async def stream_chat(rid: str, req: ChatRequest):
         raise
     finally:
         if req.conversation_id and collected:
-            await _persist(
-                rid,
-                req.conversation_id,
-                "assistant",
-                "".join(collected),
-                real_model,
-                status,
+            # 流式收尾时请求任务已被取消，直接 await 写库会被 CancelledError 打断
+            # （实测基本必失败），所以扔到后台任务里执行——
+            # Uvicorn 的事件循环是长驻的，任务能跑完。
+            _spawn(
+                _persist(
+                    rid,
+                    req.conversation_id,
+                    "assistant",
+                    "".join(collected),
+                    real_model,
+                    status,
+                )
             )
 
 
