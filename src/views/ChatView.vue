@@ -5,7 +5,8 @@ import type {
   ChatSettings as Settings,
   ChatMessage,
   ChatStatus,
-  StoredMessage
+  StoredMessage,
+  ConversationItem
 } from '@/types'
 
 import ChatSidebar from '@/components/ChatSidebar.vue'
@@ -94,16 +95,20 @@ async function refreshModels() {
   }
 }
 
-async function loadLatestConversation() {
+const conversations = ref<ConversationItem[]>([])
+
+async function loadConversations() {
   try {
-    const list = await fetchConversations()
-    if (!list.length) return
+    conversations.value = await fetchConversations()
+  } catch (error) {
+    console.warn('[ai-chat] 加载会话列表失败', error)
+  }
+}
 
-    // 后端已按 updated_at 倒序，第一条就是最近聊过的
-    const latest = list[0]
-    conversationId.value = latest.id
-
-    const stored = await fetchConversationMessages(latest.id)
+async function switchTo(id: number) {
+  conversationId.value = id
+  try {
+    const stored = await fetchConversationMessages(id)
     messages.value = stored.map((m: StoredMessage) => ({
       id: m.id,
       role: m.role,
@@ -117,9 +122,47 @@ async function loadLatestConversation() {
   }
 }
 
+async function initConversation() {
+  await loadConversations()
+  const latest = conversations.value[0]
+  if (latest) await switchTo(latest.id)
+}
+
+function handleNewConversation() {
+  if (isActive.value) return
+  // 不立即建会话：等第一次发送时再建，避免产生空会话
+  conversationId.value = null
+  messages.value = []
+  nextId = 1
+  status.value = 'idle'
+}
+
+async function handleSwitchConversation(event: Event) {
+  if (isActive.value) return
+  const value = (event.target as HTMLSelectElement).value
+  if (value === '') {
+    handleNewConversation()
+    return
+  }
+  await switchTo(Number(value))
+}
+
+async function handleDeleteConversation() {
+  if (conversationId.value === null || isActive.value) return
+  try {
+    await deleteConversation(conversationId.value)
+    await loadConversations()
+    const next = conversations.value[0]
+    if (next) await switchTo(next.id)
+    else handleNewConversation()
+  } catch (error) {
+    console.warn('[ai-chat] 删除会话失败', error)
+  }
+}
+
 onMounted(() => {
   if (settings.apiKey && !models.value.length) refreshModels()
-  loadLatestConversation()
+  initConversation()
 })
 
 function handleSaveSettings(newSettings: Settings) {
@@ -154,6 +197,7 @@ async function handleSend(message: string) {
     try {
       const conv = await createConversation(message.slice(0, 30))
       conversationId.value = conv.id
+      await loadConversations()
     } catch (error) {
       console.warn('[ai-chat] 创建会话失败，本轮对话不会落库', error)
     }
@@ -223,6 +267,8 @@ async function handleSend(message: string) {
     }
   } finally {
     abortController = null
+    // 会话标题/排序可能变了，刷新列表（失败也不影响主流程）
+    loadConversations()
   }
 }
 </script>
@@ -233,40 +279,72 @@ async function handleSend(message: string) {
 
     <div class="chat-main">
       <div class="chat-header">
-        <select
-          v-model="settings.model"
-          class="model-select"
-          @change="handleModelChange"
-        >
-          <option
-            v-for="m in modelOptions"
-            :key="m"
-            :value="m"
+        <div class="header-group">
+          <select
+            class="model-select"
+            :value="conversationId ?? ''"
+            @change="handleSwitchConversation"
           >
-            {{ m }}
-          </option>
-          <option
-            v-if="!modelOptions.includes(settings.model)"
-            :value="settings.model"
+            <option value="">（新对话）</option>
+            <option
+              v-for="c in conversations"
+              :key="c.id"
+              :value="c.id"
+            >
+              {{ c.title || '未命名对话' }}
+            </option>
+          </select>
+          <button
+            class="settings-btn"
+            @click="handleNewConversation"
           >
-            {{ settings.model }}
-          </option>
-        </select>
+            新建
+          </button>
+          <button
+            v-if="conversationId !== null"
+            class="settings-btn"
+            @click="handleDeleteConversation"
+          >
+            删除
+          </button>
+        </div>
 
-        <button
-          v-if="isActive"
-          class="stop-btn"
-          @click="handleStop"
-        >
-          停止
-        </button>
+        <div class="header-group">
+          <select
+            v-model="settings.model"
+            class="model-select"
+            @change="handleModelChange"
+          >
+            <option
+              v-for="m in modelOptions"
+              :key="m"
+              :value="m"
+            >
+              {{ m }}
+            </option>
+            <option
+              v-if="!modelOptions.includes(settings.model)"
+              :value="settings.model"
+            >
+              {{ settings.model }}
+            </option>
+          </select>
 
-        <button
-          class="settings-btn"
-          @click="showSettings = true"
-        >
-          API 设置
-        </button>
+          <button
+            v-if="isActive"
+            class="stop-btn"
+            @click="handleStop"
+          >
+            停止
+          </button>
+
+          <button
+            class="settings-btn"
+            @click="showSettings = true"
+          >
+            API 设置
+          </button>
+        </div>
       </div>
 
       <ChatWindow
@@ -309,6 +387,12 @@ async function handleSend(message: string) {
   gap: 10px;
   padding: 12px 16px;
   border-bottom: 1px solid #eee;
+}
+
+.header-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .model-select {

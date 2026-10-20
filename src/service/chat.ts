@@ -53,6 +53,10 @@ export async function fetchConversationMessages(
   return resp.data
 }
 
+export async function deleteConversation(conversationId: number): Promise<void> {
+  await request.delete(`/conversations/${conversationId}`)
+}
+
 export async function streamChat(
   messages: ChatMessage[],
   settings: ChatSettings,
