@@ -15,6 +15,7 @@ import ChatInput from '@/components/ChatInput.vue'
 import ChatSettings from '@/components/ChatSettings.vue'
 import {
   createConversation,
+  deleteConversation,
   fetchConversationMessages,
   fetchConversations,
   fetchModels,
