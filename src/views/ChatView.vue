@@ -323,14 +323,6 @@ async function handleSend(message: string) {
         </select>
 
         <button
-          v-if="isActive"
-          class="stop-btn"
-          @click="handleStop"
-        >
-          停止
-        </button>
-
-        <button
           class="settings-btn"
           @click="showSettings = true"
         >
@@ -344,8 +336,9 @@ async function handleSend(message: string) {
       />
 
       <ChatInput
-        :disabled="isActive"
+        :generating="isActive"
         @send="handleSend"
+        @stop="handleStop"
       />
     </div>
 
@@ -393,15 +386,6 @@ async function handleSend(message: string) {
   border: 1px solid #ddd;
   border-radius: 6px;
   background: white;
-  cursor: pointer;
-}
-
-.stop-btn {
-  padding: 6px 14px;
-  border: 1px solid #ffa39e;
-  border-radius: 6px;
-  background: #fff1f0;
-  color: #cf1322;
   cursor: pointer;
 }
 </style>
