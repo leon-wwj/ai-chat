@@ -159,7 +159,15 @@ async function handleDeleteById(id: number) {
       else handleNewConversation()
     }
   } catch (error) {
+    // 失败必须让用户看见，否则就是"点了没反应"
     console.warn('[ai-chat] 删除会话失败', error)
+    messages.value.push({
+      id: nextId++,
+      role: 'assistant',
+      content: `删除会话失败：${error instanceof Error ? error.message : '未知错误'}`,
+      error: true,
+      system: true
+    })
   }
 }
 

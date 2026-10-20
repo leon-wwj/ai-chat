@@ -32,11 +32,10 @@ const emit = defineEmits<{
       >
         <span class="title">{{ c.title || '未命名对话' }}</span>
         <button
-          class="delete"
-          title="删除该对话"
+          class="delete-btn"
           @click.stop="emit('delete', c.id)"
         >
-          ×
+          删除
         </button>
       </div>
 
@@ -103,23 +102,21 @@ const emit = defineEmits<{
   font-size: 14px;
 }
 
-.delete {
-  opacity: 0;
-  border: none;
-  background: transparent;
+.delete-btn {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: white;
+  color: #888;
+  font-size: 12px;
   cursor: pointer;
-  color: #999;
-  font-size: 16px;
-  line-height: 1;
-  padding: 0 4px;
 }
 
-.conversation:hover .delete {
-  opacity: 1;
-}
-
-.delete:hover {
+.delete-btn:hover {
   color: #cf1322;
+  border-color: #ffa39e;
+  background: #fff1f0;
 }
 
 .empty {
