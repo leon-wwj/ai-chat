@@ -267,7 +267,12 @@ async function handleSend(message: string) {
 
     if (error instanceof DOMException && error.name === 'AbortError') {
       status.value = 'aborted'
-      if (target && !target.content) target.content = '（已停止）'
+      if (target) {
+        // 已经生成的部分要留着，只在末尾标一句；完全没生成才只显示"（已停止）"
+        target.content = target.content
+          ? `${target.content}（已停止）`
+          : '（已停止）'
+      }
     } else {
       status.value = 'error'
       const detail = error instanceof Error ? error.message : '未知错误'
