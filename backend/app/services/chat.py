@@ -5,6 +5,7 @@
 """
 
 import asyncio
+import json
 import time
 from dataclasses import dataclass
 
@@ -23,6 +24,7 @@ from app.providers.deepseek import (
 )
 from app.schemas import ChatRequest, ModelsRequest
 from app.services import conversation
+from app.tools import TOOL_SPECS, execute_tool
 
 
 @dataclass
@@ -162,6 +164,114 @@ async def stream_chat(rid: str, req: ChatRequest):
                     status,
                 )
             )
+
+
+MAX_TOOL_ROUNDS = 3
+
+
+@dataclass
+class ToolChatResult:
+    completion: ChatCompletion | None
+    # 每轮调用记录：[{name, arguments, result}]，方便前端展示"调用了什么工具"
+    tool_calls: list[dict]
+    error: str | None
+
+
+async def complete_chat_with_tools(
+    rid: str,
+    req: ChatRequest,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> ToolChatResult:
+    """带工具调用的对话（非流式）。
+
+    流程：请求带 tools → 模型可能返回 tool_calls → 执行工具 →
+    把结果作为 role:"tool" 的消息回传 → 再请求，直到模型给出最终答案。
+    最多 3 轮，防止模型反复要工具导致死循环。
+    """
+    url = chat_completions_url(req.base_url)
+    headers = auth_headers(req.api_key)
+
+    # 工作副本：会随着工具结果增长
+    messages = [m.model_dump() for m in req.messages]
+    tool_log: list[dict] = []
+
+    for round_no in range(1, MAX_TOOL_ROUNDS + 1):
+        payload = {
+            "model": req.model,
+            "messages": messages,
+            "tools": TOOL_SPECS,
+            "stream": False,
+        }
+
+        started = time.perf_counter()
+        async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, transport=transport) as client:
+            resp, error = await request_with_retry(rid, client, "POST", url, headers, payload)
+        elapsed_ms = (time.perf_counter() - started) * 1000
+
+        if resp is None:
+            logger.error("req=%s /chat/tools upstream unreachable error=%s", rid, error)
+            return ToolChatResult(None, tool_log, f"连接 LLM 服务失败: {error}")
+
+        if resp.status_code != 200:
+            logger.error("req=%s /chat/tools upstream status=%d", rid, resp.status_code)
+            return ToolChatResult(
+                None, tool_log, f"LLM 接口返回 {resp.status_code}: {resp.text[:500]}"
+            )
+
+        try:
+            data = resp.json()
+            message = data["choices"][0]["message"]
+        except (KeyError, IndexError, ValueError) as exc:
+            logger.error("req=%s /chat/tools malformed response error=%r", rid, exc)
+            return ToolChatResult(None, tool_log, f"LLM 响应格式异常: {exc}")
+
+        calls = message.get("tool_calls") or []
+
+        if not calls:
+            # 模型直接给了答案
+            model = data.get("model") or req.model
+            logger.info(
+                "req=%s /chat/tools ok rounds=%d tools=%d elapsed=%.0fms",
+                rid, round_no, len(tool_log), elapsed_ms,
+            )
+            return ToolChatResult(
+                ChatCompletion(content=message.get("content") or "", model=model),
+                tool_log,
+                None,
+            )
+
+        # 模型要调工具：先把这条 assistant 消息（含 tool_calls）放回历史
+        messages.append(
+            {
+                "role": "assistant",
+                "content": message.get("content"),
+                "tool_calls": calls,
+            }
+        )
+
+        for call in calls:
+            fn = call.get("function") or {}
+            name = fn.get("name", "")
+            raw_args = fn.get("arguments") or "{}"
+            try:
+                args = json.loads(raw_args)
+            except json.JSONDecodeError:
+                args = {}
+
+            result = execute_tool(name, args)
+            tool_log.append({"name": name, "arguments": raw_args, "result": result})
+            logger.info("req=%s tool call round=%d name=%s result=%s", rid, round_no, name, result)
+
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call.get("id"),
+                    "content": result,
+                }
+            )
+
+    logger.error("req=%s /chat/tools exceeded max rounds=%d", rid, MAX_TOOL_ROUNDS)
+    return ToolChatResult(None, tool_log, f"工具调用超过 {MAX_TOOL_ROUNDS} 轮，已终止")
 
 
 async def list_models(
