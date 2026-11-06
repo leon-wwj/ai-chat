@@ -29,6 +29,10 @@ class ConversationCreate(BaseModel):
     title: str = ""
 
 
+class ConversationRename(BaseModel):
+    title: str
+
+
 class MessageCreate(BaseModel):
     role: str
     content: str

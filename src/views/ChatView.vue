@@ -19,6 +19,7 @@ import {
   fetchConversationMessages,
   fetchConversations,
   fetchModels,
+  renameConversation,
   sendWithTools,
   streamChat
 } from '@/service/chat'
@@ -175,6 +176,15 @@ async function handleDeleteById(id: number) {
   }
 }
 
+async function handleRenameConversation(id: number, title: string) {
+  try {
+    await renameConversation(id, title)
+    await loadConversations()
+  } catch (error) {
+    console.warn('[ai-chat] 重命名会话失败', error)
+  }
+}
+
 onMounted(() => {
   if (settings.apiKey && !models.value.length) refreshModels()
   initConversation()
@@ -314,6 +324,7 @@ async function handleSend(message: string) {
       @new="handleNewConversation"
       @select="handleSelectConversation"
       @delete="handleDeleteById"
+      @rename="handleRenameConversation"
     />
 
     <div class="chat-main">

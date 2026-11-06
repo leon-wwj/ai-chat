@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import type { ConversationItem } from '@/types'
 
 defineProps<{
@@ -10,7 +11,31 @@ const emit = defineEmits<{
   new: []
   select: [id: number]
   delete: [id: number]
+  rename: [id: number, title: string]
 }>()
+
+// 正在重命名的会话 id（null = 没有）
+const editingId = ref<number | null>(null)
+const editTitle = ref('')
+
+function startEdit(conversation: ConversationItem) {
+  editingId.value = conversation.id
+  editTitle.value = conversation.title || ''
+}
+
+function commitEdit() {
+  if (editingId.value === null) return
+
+  const id = editingId.value
+  const title = editTitle.value.trim()
+  editingId.value = null
+
+  if (title) emit('rename', id, title)
+}
+
+function cancelEdit() {
+  editingId.value = null
+}
 </script>
 
 <template>
@@ -30,13 +55,31 @@ const emit = defineEmits<{
         :class="{ active: c.id === activeId }"
         @click="emit('select', c.id)"
       >
-        <span class="title">{{ c.title || '未命名对话' }}</span>
-        <button
-          class="delete-btn"
-          @click.stop="emit('delete', c.id)"
-        >
-          删除
-        </button>
+        <input
+          v-if="editingId === c.id"
+          v-model="editTitle"
+          class="edit-input"
+          @click.stop
+          @keydown.enter="commitEdit"
+          @keydown.esc="cancelEdit"
+          @blur="commitEdit"
+        />
+
+        <template v-else>
+          <span
+            class="title"
+            title="双击重命名"
+            @dblclick.stop="startEdit(c)"
+          >
+            {{ c.title || '未命名对话' }}
+          </span>
+          <button
+            class="delete-btn"
+            @click.stop="emit('delete', c.id)"
+          >
+            删除
+          </button>
+        </template>
       </div>
 
       <p
@@ -100,6 +143,16 @@ const emit = defineEmits<{
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 14px;
+}
+
+.edit-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid #1677ff;
+  border-radius: 4px;
+  font-size: 14px;
+  font-family: inherit;
 }
 
 .delete-btn {

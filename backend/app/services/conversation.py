@@ -48,6 +48,20 @@ async def get_conversation(session: AsyncSession, conversation_id: int) -> Conve
     return await session.get(Conversation, conversation_id)
 
 
+async def rename_conversation(
+    session: AsyncSession, conversation_id: int, title: str
+) -> Conversation | None:
+    """改会话标题；不存在返回 None。"""
+    conversation = await session.get(Conversation, conversation_id)
+    if conversation is None:
+        return None
+
+    conversation.title = title
+    await session.commit()
+    await session.refresh(conversation)
+    return conversation
+
+
 async def delete_conversation(session: AsyncSession, conversation_id: int) -> bool:
     """删除会话；消息由外键 ON DELETE CASCADE 一并清理。"""
     conversation = await session.get(Conversation, conversation_id)

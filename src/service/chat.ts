@@ -58,6 +58,13 @@ export async function deleteConversation(conversationId: number): Promise<void> 
   await request.delete(`/conversations/${conversationId}`)
 }
 
+export async function renameConversation(
+  conversationId: number,
+  title: string
+): Promise<void> {
+  await request.patch(`/conversations/${conversationId}`, { title })
+}
+
 export interface ToolChatResponse {
   role: string
   content: string

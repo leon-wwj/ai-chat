@@ -7,7 +7,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.database import get_session
-from app.schemas import ConversationCreate, ConversationOut, MessageCreate, MessageOut
+from app.schemas import (
+    ConversationCreate,
+    ConversationOut,
+    ConversationRename,
+    MessageCreate,
+    MessageOut,
+)
 from app.services import conversation as conv
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
@@ -26,6 +32,18 @@ async def create_conversation(
 ):
     user = await conv.get_or_create_default_user(session)
     return await conv.create_conversation(session, user.id, payload.title)
+
+
+@router.patch("/{conversation_id}", response_model=ConversationOut)
+async def rename_conversation(
+    conversation_id: int,
+    payload: ConversationRename,
+    session: AsyncSession = Depends(get_session),
+):
+    conversation = await conv.rename_conversation(session, conversation_id, payload.title)
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="会话不存在")
+    return conversation
 
 
 @router.delete("/{conversation_id}", status_code=204)
