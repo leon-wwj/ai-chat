@@ -5,6 +5,7 @@ import type {
   ChatResponse,
   ConversationItem,
   StoredMessage,
+  ToolCallRecord,
 } from '@/types'
 
 const API_BASE = request.defaults.baseURL || 'http://localhost:8000'
@@ -55,6 +56,27 @@ export async function fetchConversationMessages(
 
 export async function deleteConversation(conversationId: number): Promise<void> {
   await request.delete(`/conversations/${conversationId}`)
+}
+
+export interface ToolChatResponse {
+  role: string
+  content: string
+  model?: string
+  tool_calls?: ToolCallRecord[]
+}
+
+/** 工具模式：非流式，后端会自动跑"模型要工具 → 执行 → 再请求"的循环。 */
+export async function sendWithTools(
+  messages: ChatMessage[],
+  settings: ChatSettings
+): Promise<ToolChatResponse> {
+  const resp = await request.post<ToolChatResponse>('/chat/tools', {
+    messages,
+    api_key: settings.apiKey,
+    base_url: settings.baseURL,
+    model: settings.model,
+  })
+  return resp.data
 }
 
 export async function streamChat(

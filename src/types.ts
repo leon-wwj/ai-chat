@@ -14,6 +14,14 @@ export interface Message extends ChatMessage {
   error?: boolean
   system?: boolean
   model?: string
+  /** 工具模式下，这条回复调用过的工具（按顺序） */
+  toolCalls?: ToolCallRecord[]
+}
+
+export interface ToolCallRecord {
+  name: string
+  arguments: string
+  result: string
 }
 
 export interface ChatResponse {

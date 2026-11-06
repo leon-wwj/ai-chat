@@ -19,6 +19,7 @@ import {
   fetchConversationMessages,
   fetchConversations,
   fetchModels,
+  sendWithTools,
   streamChat
 } from '@/service/chat'
 
@@ -50,6 +51,8 @@ const showSettings = ref(false)
 let nextId = 1
 const status = ref<ChatStatus>('idle')
 const conversationId = ref<number | null>(null)
+// 工具模式：走非流式 /chat/tools，模型可以调用后端定义的工具
+const useTools = ref(false)
 
 const isActive = computed(
   () => status.value === 'sending' || status.value === 'streaming'
@@ -239,6 +242,19 @@ async function handleSend(message: string) {
         .map((m) => ({ role: m.role, content: m.content }))
     ]
 
+    if (useTools.value) {
+      // 工具模式：非流式。后端自己跑"模型要工具 → 执行 → 再请求"的循环
+      const resp = await sendWithTools(history, settings)
+      const target = messages.value.find((m) => m.id === assistantId)
+      if (target) {
+        target.content = resp.content
+        target.model = resp.model
+        target.toolCalls = resp.tool_calls ?? []
+      }
+      status.value = 'done'
+      return
+    }
+
     await streamChat(history, settings, {
       onModel: (model: string) => {
         const target = messages.value.find((m) => m.id === assistantId)
@@ -322,6 +338,14 @@ async function handleSend(message: string) {
           </option>
         </select>
 
+        <label class="tool-toggle">
+          <input
+            v-model="useTools"
+            type="checkbox"
+          />
+          工具模式
+        </label>
+
         <button
           class="settings-btn"
           @click="showSettings = true"
@@ -379,6 +403,16 @@ async function handleSend(message: string) {
   border-radius: 6px;
   background: white;
   cursor: pointer;
+}
+
+.tool-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: #666;
+  cursor: pointer;
+  user-select: none;
 }
 
 .settings-btn {
