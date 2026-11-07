@@ -8,6 +8,16 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 
+# 硅基流动：embedding 服务（OpenAI 兼容的 /v1/embeddings 接口）
+SILICONFLOW_API_KEY = os.getenv("SILICONFLOW_API_KEY", "")
+SILICONFLOW_BASE_URL = "https://api.siliconflow.cn/v1"
+SILICONFLOW_EMBED_MODEL = "BAAI/bge-m3"
+
+# RAG：分块与检索参数
+CHUNK_SIZE = 500
+CHUNK_OVERLAP = 50
+RETRIEVE_TOP_K = 5
+
 DEFAULT_BASE_URL = "https://api.deepseek.com"
 DEFAULT_MODEL = "deepseek-flash"
 TIMEOUT_SECONDS = 60

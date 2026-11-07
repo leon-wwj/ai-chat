@@ -30,6 +30,9 @@ __pycache__/
 venv/
 .pytest_cache/
 
+# RAG 向量库数据（本地生成，不入库）
+backend/data/
+
 # Environment / secrets
 .env
 .env.*

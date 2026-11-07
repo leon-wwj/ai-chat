@@ -58,3 +58,29 @@ class MessageOut(BaseModel):
     model: str | None = None
     status: str
     created_at: datetime
+
+
+# ---------- 知识库（RAG） ----------
+
+
+class DocumentIn(BaseModel):
+    title: str
+    content: str
+
+
+class DocumentOut(BaseModel):
+    doc_id: str
+    title: str
+    chunks: int
+
+
+class SearchIn(BaseModel):
+    question: str
+    top_k: int = 5
+
+
+class SearchHit(BaseModel):
+    text: str
+    title: str
+    doc_id: str
+    distance: float | None = None
