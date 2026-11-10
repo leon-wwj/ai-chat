@@ -16,6 +16,8 @@ export interface Message extends ChatMessage {
   model?: string
   /** 工具模式下，这条回复调用过的工具（按顺序） */
   toolCalls?: ToolCallRecord[]
+  /** 知识库模式下，这条回答引用的资料片段 */
+  sources?: SearchHit[]
 }
 
 export interface ToolCallRecord {
@@ -52,4 +54,19 @@ export interface StoredMessage {
   model: string | null
   status: 'complete' | 'interrupted' | 'error'
   created_at: string
+}
+
+/** 知识库文档（RAG） */
+export interface KnowledgeDoc {
+  doc_id: string
+  title: string
+  chunks: number
+}
+
+/** 检索到的片段 */
+export interface SearchHit {
+  text: string
+  title: string
+  doc_id: string
+  distance: number | null
 }

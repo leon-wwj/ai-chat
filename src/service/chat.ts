@@ -4,6 +4,8 @@ import type {
   ChatSettings,
   ChatResponse,
   ConversationItem,
+  KnowledgeDoc,
+  SearchHit,
   StoredMessage,
   ToolCallRecord,
 } from '@/types'
@@ -84,6 +86,52 @@ export async function sendWithTools(
     model: settings.model,
   })
   return resp.data
+}
+
+/** 知识库问答响应：比普通响应多一个 sources（引用出处） */
+export interface KnowledgeChatResponse {
+  role: string
+  content: string
+  model?: string
+  sources?: SearchHit[]
+}
+
+/** 知识库问答：后端先检索再回答，返回答案 + 出处（非流式） */
+export async function sendWithKnowledge(
+  messages: ChatMessage[],
+  settings: ChatSettings
+): Promise<KnowledgeChatResponse> {
+  const resp = await request.post<KnowledgeChatResponse>('/chat', {
+    messages,
+    api_key: settings.apiKey,
+    base_url: settings.baseURL,
+    model: settings.model,
+    use_knowledge: true,
+  })
+  return resp.data
+}
+
+/** 知识库：上传文档 */
+export async function uploadDocument(
+  title: string,
+  content: string
+): Promise<KnowledgeDoc> {
+  const resp = await request.post<KnowledgeDoc>('/knowledge/documents', {
+    title,
+    content,
+  })
+  return resp.data
+}
+
+/** 知识库：文档列表 */
+export async function fetchDocuments(): Promise<KnowledgeDoc[]> {
+  const resp = await request.get<KnowledgeDoc[]>('/knowledge/documents')
+  return resp.data
+}
+
+/** 知识库：删除文档 */
+export async function deleteDocument(docId: string): Promise<void> {
+  await request.delete(`/knowledge/documents/${docId}`)
 }
 
 export async function streamChat(

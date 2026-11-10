@@ -24,6 +24,21 @@ defineProps<{ message: Message }>()
     </div>
 
     {{ message.content }}
+
+    <div
+      v-if="message.sources?.length"
+      class="sources"
+    >
+      <span class="sources-label">📚 引用：</span>
+      <span
+        v-for="(src, index) in message.sources"
+        :key="index"
+        class="source"
+      >
+        [{{ index + 1 }}] {{ src.title }}
+      </span>
+    </div>
+
     <span
       v-if="message.model && !message.error"
       class="model-tag"
@@ -90,5 +105,21 @@ defineProps<{ message: Message }>()
   font-size: 11px;
   color: #999;
   text-align: right;
+}
+
+.sources {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #ddd;
+  font-size: 12px;
+  color: #666;
+}
+
+.sources-label {
+  color: #1677ff;
+}
+
+.source {
+  margin-right: 8px;
 }
 </style>

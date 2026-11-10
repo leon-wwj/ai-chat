@@ -13,6 +13,7 @@ import ChatSidebar from '@/components/ChatSidebar.vue'
 import ChatWindow from '@/components/ChatWindow.vue'
 import ChatInput from '@/components/ChatInput.vue'
 import ChatSettings from '@/components/ChatSettings.vue'
+import KnowledgePanel from '@/components/KnowledgePanel.vue'
 import {
   createConversation,
   deleteConversation,
@@ -20,6 +21,7 @@ import {
   fetchConversations,
   fetchModels,
   renameConversation,
+  sendWithKnowledge,
   sendWithTools,
   streamChat
 } from '@/service/chat'
@@ -54,6 +56,9 @@ const status = ref<ChatStatus>('idle')
 const conversationId = ref<number | null>(null)
 // 工具模式：走非流式 /chat/tools，模型可以调用后端定义的工具
 const useTools = ref(false)
+// 知识库模式：走 RAG（检索后再让模型回答），优先级高于工具模式
+const useKnowledge = ref(false)
+const showKnowledge = ref(false)
 
 const isActive = computed(
   () => status.value === 'sending' || status.value === 'streaming'
@@ -252,6 +257,19 @@ async function handleSend(message: string) {
         .map((m) => ({ role: m.role, content: m.content }))
     ]
 
+    // 知识库模式优先级最高：检索 → 拼 prompt → 回答（非流式）
+    if (useKnowledge.value) {
+      const resp = await sendWithKnowledge(history, settings)
+      const target = messages.value.find((m) => m.id === assistantId)
+      if (target) {
+        target.content = resp.content
+        target.model = resp.model
+        target.sources = resp.sources ?? []
+      }
+      status.value = 'done'
+      return
+    }
+
     if (useTools.value) {
       // 工具模式：非流式。后端自己跑"模型要工具 → 执行 → 再请求"的循环
       const resp = await sendWithTools(history, settings)
@@ -357,6 +375,21 @@ async function handleSend(message: string) {
           工具模式
         </label>
 
+        <label class="tool-toggle">
+          <input
+            v-model="useKnowledge"
+            type="checkbox"
+          />
+          知识库
+        </label>
+
+        <button
+          class="settings-btn"
+          @click="showKnowledge = true"
+        >
+          管理知识库
+        </button>
+
         <button
           class="settings-btn"
           @click="showSettings = true"
@@ -382,6 +415,11 @@ async function handleSend(message: string) {
       :settings="settings"
       @save="handleSaveSettings"
       @close="showSettings = false"
+    />
+
+    <KnowledgePanel
+      v-if="showKnowledge"
+      @close="showKnowledge = false"
     />
   </div>
 </template>
