@@ -22,9 +22,20 @@ from app.providers.deepseek import (
     request_with_retry,
     stream_llm,
 )
-from app.schemas import ChatRequest, ModelsRequest
-from app.services import conversation
+from app.schemas import ChatMessage, ChatRequest, ModelsRequest
+from app.services import conversation, knowledge
 from app.tools import TOOL_SPECS, execute_tool
+
+RAG_SYSTEM_PROMPT = """你是一个技术文档助手。请严格基于下面提供的资料回答用户问题。
+
+规则：
+1. 只用资料里的信息回答；资料里没有的，直接说"资料中没有提到"，不要编造。
+2. 引用资料时在句末标注编号，例如 [1]、[2]。
+3. 回答简洁、准确。
+
+【资料】
+{context}
+"""
 
 
 @dataclass
@@ -102,6 +113,29 @@ async def _persist(
 
 # 后台任务必须留引用，否则可能被 GC 回收（Python 3.12 会警告）
 _background_tasks: set[asyncio.Task] = set()
+
+
+async def _persist_exchange(
+    rid: str, req: ChatRequest, result: ChatCompletion | None
+) -> None:
+    """非流式路径的落库：本轮的用户消息 + 助手回复。
+
+    和流式的区别：非流式请求结束时请求还活着，所以这里直接 await 是安全的；
+    流式必须在收尾处用后台任务（见 stream_chat）。
+    """
+    if not req.conversation_id:
+        return
+
+    last_user = next((m for m in reversed(req.messages) if m.role == "user"), None)
+    if last_user:
+        await _persist(
+            rid, req.conversation_id, "user", last_user.content, None, "complete"
+        )
+
+    if result is not None:
+        await _persist(
+            rid, req.conversation_id, "assistant", result.content, result.model, "complete"
+        )
 
 
 def _spawn(coro) -> None:
@@ -230,15 +264,14 @@ async def complete_chat_with_tools(
         if not calls:
             # 模型直接给了答案
             model = data.get("model") or req.model
+            completion = ChatCompletion(content=message.get("content") or "", model=model)
             logger.info(
                 "req=%s /chat/tools ok rounds=%d tools=%d elapsed=%.0fms",
                 rid, round_no, len(tool_log), elapsed_ms,
             )
-            return ToolChatResult(
-                ChatCompletion(content=message.get("content") or "", model=model),
-                tool_log,
-                None,
-            )
+            # 落库：工具模式也是非流式，请求还活着，直接 await 安全
+            await _persist_exchange(rid, req, completion)
+            return ToolChatResult(completion, tool_log, None)
 
         # 模型要调工具：先把这条 assistant 消息（含 tool_calls）放回历史
         messages.append(
@@ -272,6 +305,51 @@ async def complete_chat_with_tools(
 
     logger.error("req=%s /chat/tools exceeded max rounds=%d", rid, MAX_TOOL_ROUNDS)
     return ToolChatResult(None, tool_log, f"工具调用超过 {MAX_TOOL_ROUNDS} 轮，已终止")
+
+
+async def complete_chat_with_rag(
+    rid: str,
+    req: ChatRequest,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> tuple[ChatCompletion | None, list[dict], str | None]:
+    """知识库问答：检索 → 把资料拼进 system prompt → 调 LLM。
+
+    返回 (结果, 检索到的出处, 错误)。
+    """
+    question = next(
+        (m.content for m in reversed(req.messages) if m.role == "user"), ""
+    )
+    if not question.strip():
+        return None, [], "没有用户问题"
+
+    try:
+        hits = knowledge.search(question)
+    except RuntimeError as exc:
+        return None, [], f"检索失败: {exc}"
+
+    if not hits:
+        return None, [], "知识库里还没有文档，请先上传"
+
+    context = "\n\n".join(
+        f"[{i + 1}] 《{hit['title']}》\n{hit['text']}" for i, hit in enumerate(hits)
+    )
+    # 用 replace 而不是 format：资料里可能有 {} 会被 format 当成占位符
+    system_prompt = RAG_SYSTEM_PROMPT.replace("{context}", context)
+
+    rag_messages = [ChatMessage(role="system", content=system_prompt)] + [
+        m for m in req.messages if m.role != "system"
+    ]
+    rag_req = req.model_copy(update={"messages": rag_messages, "stream": False})
+
+    logger.info(
+        "req=%s rag search q=%r hits=%d", rid, question[:50], len(hits)
+    )
+    result, error = await complete_chat(rid, rag_req, transport)
+
+    # 落库：RAG 走非流式，请求还活着，直接 await 安全
+    await _persist_exchange(rid, req, result)
+
+    return result, hits, error
 
 
 async def list_models(

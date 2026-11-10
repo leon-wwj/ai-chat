@@ -117,3 +117,33 @@ def test_stops_after_max_rounds_when_model_keeps_asking_for_tools():
     assert result.error is not None
     assert "超过" in result.error
     assert len(result.tool_calls) == 3  # MAX_TOOL_ROUNDS
+
+
+def test_tools_persists_user_and_assistant_messages(monkeypatch):
+    """工具调用也是非流式，必须落库，否则刷新后回答会消失。"""
+    persisted = []
+
+    async def fake_persist(rid, conversation_id, role, content, model, status):
+        persisted.append((conversation_id, role, content))
+
+    monkeypatch.setattr("app.services.chat._persist", fake_persist)
+
+    req = ChatRequest(
+        messages=[ChatMessage(role="user", content="现在几点？")],
+        api_key="test-key",
+        conversation_id=43,
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _answer_response("现在是 12:00")
+
+    async def run():
+        return await complete_chat_with_tools(
+            "test-rid", req, transport=httpx.MockTransport(handler)
+        )
+
+    result = asyncio.run(run())
+
+    assert result.error is None
+    assert (43, "user", "现在几点？") in persisted
+    assert (43, "assistant", "现在是 12:00") in persisted
