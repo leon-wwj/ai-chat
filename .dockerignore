@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.git/
+.vscode/
+*.md
+AGENTS.md
+ROADMAP.md
+backend/

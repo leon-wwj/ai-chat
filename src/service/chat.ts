@@ -10,7 +10,8 @@ import type {
   ToolCallRecord,
 } from '@/types'
 
-const API_BASE = request.defaults.baseURL || 'http://localhost:8000'
+// 空字符串（相对路径）：开发走 Vite proxy，部署走 Nginx 反代
+const API_BASE = request.defaults.baseURL ?? ''
 
 interface StreamHandlers {
   onModel?: (model: string) => void

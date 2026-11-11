@@ -1,0 +1,44 @@
+services:
+  mysql:
+    image: mysql:8.4
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_dev_pwd}
+      MYSQL_DATABASE: ai_chat
+      MYSQL_USER: ai_chat
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-ai_chat_dev_pwd}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  backend:
+    build: ./backend
+    environment:
+      # 容器内用服务名 mysql 连，不是 127.0.0.1
+      DATABASE_URL: mysql+aiomysql://ai_chat:${MYSQL_PASSWORD:-ai_chat_dev_pwd}@mysql:3306/ai_chat
+      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY}
+    ports:
+      - "8000:8000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      # 向量库数据持久化（重建容器不丢文档）
+      - chroma_data:/app/data
+
+  frontend:
+    build: .
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+volumes:
+  mysql_data:
+  chroma_data:

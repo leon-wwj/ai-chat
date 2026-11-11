@@ -16,5 +16,12 @@ export default defineConfig({
       // watcher 撞上被锁的临时文件会直接崩溃（EBUSY），所以要忽略掉。
       ignored: ['**/*.tmpdir/**', '**/*.tmp'],
     },
+    // 前端用相对路径发请求，开发时把这几个后端前缀转发到本地 8000
+    proxy: {
+      '/chat': 'http://127.0.0.1:8000',
+      '/models': 'http://127.0.0.1:8000',
+      '/conversations': 'http://127.0.0.1:8000',
+      '/knowledge': 'http://127.0.0.1:8000',
+    },
   },
 })
