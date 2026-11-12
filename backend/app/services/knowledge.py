@@ -2,8 +2,9 @@
 
 import uuid
 
+from app.config import RETRIEVE_CANDIDATES, RETRIEVE_TOP_K
 from app.logging_setup import logger
-from app.rag import embedding, store
+from app.rag import embedding, rerank, store
 
 
 def add_document(title: str, content: str) -> dict:
@@ -32,9 +33,38 @@ def delete_document(doc_id: str) -> None:
     logger.info("knowledge delete doc_id=%s", doc_id)
 
 
-def search(question: str, top_k: int = 5) -> list[dict]:
-    """把问题转成向量，检索最相似的块（用于调试和问答）。"""
+def search(question: str, top_k: int = RETRIEVE_TOP_K) -> list[dict]:
+    """两段式检索：向量宽召回 → reranker 精排。
+
+    1. 粗排：用 embedding 相似度取 RETRIEVE_CANDIDATES 条（宽召回，宁多勿漏）
+    2. 精排：交给 reranker 按"相关性"重新打分，取前 top_k
+
+    精排失败时降级为粗排结果 —— 检索质量下降，但不能让整个问答挂掉。
+    """
     vector = embedding.embed_texts([question])[0]
-    hits = store.query(vector, top_k)
-    logger.info("knowledge search q=%r top_k=%d hits=%d", question, top_k, len(hits))
+    candidates = store.query(vector, RETRIEVE_CANDIDATES)
+
+    if not candidates:
+        logger.info("knowledge search q=%r 无候选", question[:30])
+        return []
+
+    try:
+        ranked = rerank.rerank(
+            question, [item["text"] for item in candidates], top_n=top_k
+        )
+    except RuntimeError as exc:
+        logger.warning(
+            "knowledge search 精排失败，降级为向量顺序: %s", exc
+        )
+        return candidates[:top_k]
+
+    hits = [candidates[index] for index, _score in ranked]
+
+    logger.info(
+        "knowledge search q=%r candidates=%d kept=%d top_score=%.3f",
+        question[:30],
+        len(candidates),
+        len(hits),
+        ranked[0][1] if ranked else 0.0,
+    )
     return hits

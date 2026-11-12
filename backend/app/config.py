@@ -12,11 +12,15 @@ DATABASE_URL = os.getenv("DATABASE_URL", "")
 SILICONFLOW_API_KEY = os.getenv("SILICONFLOW_API_KEY", "")
 SILICONFLOW_BASE_URL = "https://api.siliconflow.cn/v1"
 SILICONFLOW_EMBED_MODEL = "BAAI/bge-m3"
+# 精排模型：给"问题-文档"打分，区分度远强于向量相似度
+SILICONFLOW_RERANK_MODEL = "BAAI/bge-reranker-v2-m3"
 
 # RAG：分块与检索参数
 CHUNK_SIZE = 500
 CHUNK_OVERLAP = 50
 RETRIEVE_TOP_K = 5
+# 粗排候选数：先宽召回一批，再用 reranker 精排收窄到 RETRIEVE_TOP_K
+RETRIEVE_CANDIDATES = 20
 
 DEFAULT_BASE_URL = "https://api.deepseek.com"
 DEFAULT_MODEL = "deepseek-flash"
