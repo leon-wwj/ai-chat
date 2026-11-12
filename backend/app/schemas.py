@@ -18,6 +18,8 @@ class ChatRequest(BaseModel):
     stream: bool = False
     # 带会话 id 时，本轮问答会落库（不带则纯代理，不存）
     conversation_id: int | None = None
+    # 知识库问答：先从向量库检索，把结果塞进 prompt（非流式）
+    use_knowledge: bool = False
 
 
 class ModelsRequest(BaseModel):

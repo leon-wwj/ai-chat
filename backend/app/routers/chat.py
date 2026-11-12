@@ -3,7 +3,12 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.logging_setup import logger
 from app.schemas import ChatRequest
-from app.services.chat import complete_chat, complete_chat_with_tools, stream_chat
+from app.services.chat import (
+    complete_chat,
+    complete_chat_with_rag,
+    complete_chat_with_tools,
+    stream_chat,
+)
 from app.utils import new_request_id
 
 router = APIRouter()
@@ -17,6 +22,18 @@ async def chat(req: ChatRequest):
         "req=%s /chat start base_url=%s model=%s stream=%s messages=%d",
         rid, req.base_url, req.model, req.stream, len(req.messages),
     )
+
+    # 知识库问答：先检索再回答（非流式，响应里带 sources）
+    if req.use_knowledge:
+        result, sources, error = await complete_chat_with_rag(rid, req)
+        if error is not None:
+            return JSONResponse(status_code=502, content={"error": error})
+        return {
+            "role": "assistant",
+            "content": result.content,
+            "model": result.model,
+            "sources": sources,
+        }
 
     if req.stream:
         return StreamingResponse(stream_chat(rid, req), media_type="text/plain")
