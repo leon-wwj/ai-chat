@@ -43,6 +43,30 @@ def test_complete_chat_returns_content_and_upstream_model():
     assert result.model == "upstream-real-model"
 
 
+def test_complete_chat_surfaces_4xx_error_without_retry():
+    """上游 4xx：不重试，按既有约定把状态码和响应体交给 router 去映射。"""
+    attempts = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts.append(request)
+        return httpx.Response(422, json={"error": "invalid api key"})
+
+    async def run():
+        req = ChatRequest(
+            messages=[ChatMessage(role="user", content="hi")],
+            api_key="test-key",
+        )
+        return await complete_chat(
+            "test-rid", req, transport=httpx.MockTransport(handler)
+        )
+
+    result, error = asyncio.run(run())
+
+    assert result is None
+    assert error == 'LLM 接口返回 422: {"error":"invalid api key"}'
+    assert len(attempts) == 1
+
+
 def test_chat_endpoint_maps_service_error_to_502(monkeypatch):
     async def failing_complete(rid, req, transport=None):
         return None, "连接 LLM 服务失败: boom"
