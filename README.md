@@ -64,8 +64,14 @@ cp .env.example .env          # 填入 MYSQL_PASSWORD / SILICONFLOW_API_KEY
 docker compose up -d --build
 ```
 
-- 前端：http://localhost:8080
-- 后端文档：http://localhost:8000/docs
+- 前端：http://localhost
+- 后端文档：http://127.0.0.1:8000/docs（仅本机可访问）
+
+### 部署说明（服务器）
+
+- 端口：前端容器 `80:80`，由 Nginx 对外提供 80 端口；后端容器 `127.0.0.1:8000:8000`，只绑本机，不直接对外暴露。
+- 国内源：前端构建在 `npm ci` 前设置 `https://registry.npmmirror.com`；后端构建通过 `PIP_INDEX_URL` / `PIP_TRUSTED_HOST` 使用阿里云 pypi 镜像（见两个 Dockerfile）。
+- Docker 引擎的 `registry-mirrors` 配置在服务器 `/etc/docker/daemon.json` 层，不进仓库。
 
 ### 方式二：本地开发
 

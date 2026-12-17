@@ -24,7 +24,8 @@ services:
       DATABASE_URL: mysql+aiomysql://ai_chat:${MYSQL_PASSWORD:-ai_chat_dev_pwd}@mysql:3306/ai_chat
       SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY}
     ports:
-      - "8000:8000"
+      # 只绑本机，后端不直接对外暴露
+      - "127.0.0.1:8000:8000"
     depends_on:
       mysql:
         condition: service_healthy
@@ -35,7 +36,7 @@ services:
   frontend:
     build: .
     ports:
-      - "8080:80"
+      - "80:80"
     depends_on:
       - backend
 
